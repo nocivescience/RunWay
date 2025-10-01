@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Carretera en perspectiva — Canvas</title>
+    <style>
+        html,
+        body {
+            height: 100%;
+            margin: 0
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(#87CEEB 0%, #87CEEB 45%, #cfcfcf 100%);
+        }
+
+        /* cielo + suelo lejano */
+        .controls {
+            position: fixed;
+            left: 12px;
+            top: 12px;
+            backdrop-filter: blur(6px);
+            background: rgba(255, 255, 255, 0.7);
+            padding: 8px;
+            border-radius: 8px;
+            font-family: system-ui, sans-serif
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            margin-top: 6px
+        }
+
+        input[type=range] {
+            width: 180px
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="c"></canvas>
+
+    <div class="controls">
+        <label>Velocidad: <span id="spdText">1.0</span></label>
+        <input id="spd" type="range" min="0" max="4" step="0.05" value="1">
+        <label>Carriles: <span id="lanesText">3</span></label>
+        <input id="lanes" type="range" min="1" max="6" step="1" value="3">
+    </div>
+
+    <script>
+        // Carretera en perspectiva (HTML5 Canvas)
+        // Idea: dibujar la carretera como una serie de 'strips' horizontales desde el horizonte
+        // hasta el borde inferior, donde cada strip tiene un ancho que aumenta según su Y.
+
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+
+        function resize() {
+            canvas.width = innerWidth;
+            canvas.height = innerHeight;
+        }
+        addEventListener('resize', resize);
+        resize();
+
+        // Parámetros que puedes ajustar
+        let speed = 1.0;            // velocidad de avance (animación)
+        let lanes = 3;              // número de carriles
+        const vanishingY = canvas.height * 0.18; // posición del punto de fuga (horizonte)
+
+        // Variables para animación
+        let offset = 0; // desplazamiento de las marcas (para animar movimiento)
+
+        // Elementos UI
+        const spd = document.getElementById('spd');
+        const spdText = document.getElementById('spdText');
+        const lanesSlider = document.getElementById('lanes');
+        const lanesText = document.getElementById('lanesText');
+
+        spd.addEventListener('input', () => { speed = parseFloat(spd.value); spdText.textContent = speed.toFixed(2); });
+        lanesSlider.addEventListener('input', () => { lanes = parseInt(lanesSlider.value); lanesText.textContent = lanes; });
+
+        // Función auxiliar map
+        function map(v, a, b, c, d) {
+            const t = (v - a) / (b - a);
+            return c + (d - c) * t;
+        }
+
+        function draw() {
+            const W = canvas.width;
+            const H = canvas.height;
+
+            // Fondo (cielo ya puesto en CSS). Aquí añadimos un suelo graduado y niebla en el horizonte
+            // suelo
+            const grd = ctx.createLinearGradient(0, H * 0.45, 0, H);
+            grd.addColorStop(0, '#9dbb8f');
+            grd.addColorStop(1, '#6b6b6b');
+            ctx.fillStyle = grd;
+            ctx.fillRect(0, H * 0.45, W, H * 0.55);
+
+            // Punto de fuga (vanishing point x = center)
+            const vpX = W / 2;
+            const vpY = H * 0.45; // aproximación del horizonte
+
+            // Parámetros de la carretera en el horizonte y en el borde inferior
+            const roadTopWidth = W * 0.02;   // ancho en el horizonte (muy pequeño)
+            const roadBottomWidth = W * 0.9; // ancho en el borde inferior
+
+            // Número de 'capas' horizontales para aproximar la perspectiva
+            const strips = Math.max(40, Math.round(H / 6));
+
+            // Dibujar las capas (de atrás hacia adelante)
+            for (let i = 0; i < strips; i++) {
+                const t = i / (strips - 1); // 0 en horizonte, 1 en fondo
+                const y = map(t, 0, 1, vpY, H);
+
+                // ancho de la carretera en esa Y
+                const roadWidth = map(y, vpY, H, roadTopWidth, roadBottomWidth);
+                const leftX = vpX - roadWidth / 2;
+                const rightX = vpX + roadWidth / 2;
+
+                // color y brillo según distancia (simular profundidad)
+                const shade = Math.round(map(t, 0, 1, 70, 25));
+                ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+
+                // dibujar rectángulo (strip)
+                const nextY = (i < strips - 1) ? map((i + 1) / (strips - 1), 0, 1, vpY, H) : y + (H - y) / 10;
+                // polígono trapezoidal para cada strip (mejor apariencia)
+                ctx.beginPath();
+                const nextRoadWidth = map(nextY, vpY, H, roadTopWidth, roadBottomWidth);
+                const leftXNext = vpX - nextRoadWidth / 2;
+                const rightXNext = vpX + nextRoadWidth / 2;
+                ctx.moveTo(leftX, y);
+                ctx.lineTo(rightX, y);
+                ctx.lineTo(rightXNext, nextY);
+                ctx.lineTo(leftXNext, nextY);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Dibujar bordes de la carretera (líneas blanquecinas)
+            ctx.lineWidth = Math.max(2, Math.round(W * 0.003));
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.globalAlpha = 0.95;
+
+            // Dibujar las líneas de borde izquierdo y derecho (desde horizonte a abajo)
+            ctx.beginPath();
+            ctx.moveTo(vpX - roadTopWidth / 2, vpY);
+            ctx.lineTo(vpX - roadBottomWidth / 2, H);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(vpX + roadTopWidth / 2, vpY);
+            ctx.lineTo(vpX + roadBottomWidth / 2, H);
+            ctx.stroke();
+
+            // Dibujar las marcas de carriles: segmentos en el centro de cada carril
+            // Calculamos las posiciones de los líneas internas a partir del número de carriles
+            if (lanes > 1) {
+                const laneCount = lanes;
+
+                // para animación: desplazamiento que hace que los segmentos "avancen"
+                const dashLength = Math.max(10, Math.round(H * 0.02));
+                const gapLength = dashLength * 1.6;
+
+                // Recorremos una serie de Y y dibujamos pequeños segmentos en el centro de cada carril
+                // La estrategia: para cada strip horizontal, calculamos la posición X de cada línea de separación
+                ctx.lineWidth = Math.max(1, Math.round(W * 0.0025));
+                ctx.setLineDash([]);
+
+                for (let lane = 1; lane < laneCount; lane++) {
+                    // posición relativa de la línea de separación (0..1) desde el lado izquierdo de la carretera
+                    const rel = lane / laneCount;
+
+                    // dibujar segmentos a lo largo de la carretera proyectados
+                    for (let i = 0; i < strips; i++) {
+                        const t = i / (strips - 1);
+                        const y = map(t, 0, 1, vpY, H);
+                        const roadWidth = map(y, vpY, H, roadTopWidth, roadBottomWidth);
+                        const x = vpX - roadWidth / 2 + roadWidth * rel;
+
+                        // Longitud aparente del segmento proyectada (más cerca -> segmento más largo)
+                        const segH = map(y, vpY, H, 1, Math.max(6, H * 0.015));
+
+                        // controlar patrón dash/gap como si avanzara
+                        const full = dashLength + gapLength;
+                        const posAlong = (y + offset) % full;
+                        if (posAlong < dashLength) {
+                            ctx.beginPath();
+                            ctx.moveTo(x, y - segH / 2);
+                            ctx.lineTo(x, y + segH / 2);
+                            ctx.strokeStyle = '#FFFFFF';
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+
+            ctx.globalAlpha = 1.0;
+
+            // Opcional: horizonte con una pequeña niebla
+            const fogH = vpY + 6;
+            const fog = ctx.createRadialGradient(vpX, vpY, 0, vpX, vpY, H * 0.6);
+            fog.addColorStop(0, 'rgba(255,255,255,0.45)');
+            fog.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = fog;
+            ctx.fillRect(0, vpY - 2, W, H - vpY + 2);
+
+            // Indicador simple: punto de fuga
+            // ctx.fillStyle = 'red'; ctx.beginPath(); ctx.arc(vpX, vpY, 3, 0, Math.PI*2); ctx.fill();
+        }
+
+        function drawCar(ctx, canvas, carX, indicatorDirection) {
+            const W = canvas.width;
+            const H = canvas.height;
+
+            const carWidth = W * 0.08;
+            const carHeight = H * 0.15;
+
+            // posición en el fondo de la carretera
+            const cx = W / 2 + carX;
+            const cy = H - carHeight * 0.6;
+
+            // carrocería
+            ctx.fillStyle = "#202020";
+            ctx.fillRect(cx - carWidth / 2, cy - carHeight / 2, carWidth, carHeight);
+
+            // techo
+            ctx.fillStyle = "#333";
+            ctx.fillRect(cx - carWidth * 0.35, cy - carHeight * 0.4, carWidth * 0.7, carHeight * 0.3);
+
+            // ventanas
+            ctx.fillStyle = "#66aaff";
+            ctx.fillRect(cx - carWidth * 0.28, cy - carHeight * 0.38, carWidth * 0.56, carHeight * 0.25);
+
+            // luces traseras
+            ctx.fillStyle = "red";
+            ctx.fillRect(cx - carWidth / 2 - 4, cy - carHeight / 2 + 5, 6, 10);
+            ctx.fillRect(cx + carWidth / 2 - 2, cy - carHeight / 2 + 5, 6, 10);
+
+            // luces indicadoras (naranjas)
+            if (indicatorDirection === "left") {
+                ctx.fillStyle = "orange";
+                ctx.fillRect(cx - carWidth / 2 - 4, cy - carHeight / 2 + 20, 6, 10);
+            } else if (indicatorDirection === "right") {
+                ctx.fillStyle = "orange";
+                ctx.fillRect(cx + carWidth / 2 - 2, cy - carHeight / 2 + 20, 6, 10);
+            }
+
+            // ruedas
+            ctx.fillStyle = "black";
+            ctx.fillRect(cx - carWidth / 2 - 6, cy - carHeight / 4, 8, 18);
+            ctx.fillRect(cx + carWidth / 2 - 2, cy - carHeight / 4, 8, 18);
+            ctx.fillRect(cx - carWidth / 2 - 6, cy + carHeight / 4 - 18, 8, 18);
+            ctx.fillRect(cx + carWidth / 2 - 2, cy + carHeight / 4 - 18, 8, 18);
+        }
+
+        let last = performance.now();
+        function loop(ts) {
+            const dt = (ts - last) / 1000;
+            last = ts;
+
+            // actualizar offset según velocidad
+            offset += dt * 120 * speed; // escala para que se vea fluido
+
+            // Limpiar canvas (solo el cielo/suelo deja el fondo CSS)
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        requestAnimationFrame(loop);
+
+        // Ajuste responsivo: recalcula punto de fuga cuando cambia tamaño
+        addEventListener('resize', () => {
+            // nothing else needed: draw usa dimensiones actuales del canvas
+        });
+
+    </script>
+</body>
+
+</html>
